@@ -7,14 +7,14 @@
 -- ============================================================================
 
 -- 1. Partners de ejemplo
-insert into public.partners (id, nombre_empresa, direccion, email, telefono, contacto, sector, url_web, estado, categoria, fecha_alta)
+insert into public.partners (id, nombre_empresa, direccion, email, telefono, contacto, sector, url_web, estado, fecha_alta)
 values
-  ('P-0001', 'Comercial Luz Norte SL', 'Calle Mayor 12, Bilbao', 'contacto@luznorte.example', '944123456', 'Ainhoa Etxeberria', 'Luz y Gas', 'https://luznorte.example', 'activo', 'Oro', '2025-03-10'),
-  ('P-0002', 'Energía del Sur SA', 'Av. de la Constitución 45, Sevilla', 'info@energiasur.example', '954234567', 'Manuel Reyes', 'Luz y Gas', 'https://energiasur.example', 'activo', 'Plata', '2025-05-22'),
-  ('P-0003', 'GasPro Ibérica SL', 'Ronda de Toledo 8, Madrid', 'hola@gaspro.example', '915345678', 'Lucía Fernández', 'Gas', 'https://gaspro.example', 'activo', 'Bronce', '2026-01-15'),
-  ('P-0004', 'Soluciones Energéticas Levante SL', 'Av. del Puerto 100, Valencia', 'contacto@levanteenergia.example', '963456789', 'Jordi Vidal', 'Luz y Gas', 'https://levanteenergia.example', 'activo', 'Oro', '2024-11-05'),
-  ('P-0005', 'PowerPoint Renovables SL', 'Calle Triana 3, Las Palmas', 'info@ppr.example', '928567890', 'Carmen Suárez', 'Renovables', 'https://ppr.example', 'inactivo', 'Plata', '2024-06-18'),
-  ('P-0006', 'Cliente Directo Canarias SL', 'Av. Marítima 22, Santa Cruz de Tenerife', 'contacto@directocanarias.example', '922678901', 'Pedro Hernández', 'Luz y Gas', 'https://directocanarias.example', 'activo', 'Bronce', '2025-09-01')
+  ('P-0001', 'Comercial Luz Norte SL', 'Calle Mayor 12, Bilbao', 'contacto@luznorte.example', '944123456', 'Ainhoa Etxeberria', 'Luz y Gas', 'https://luznorte.example', 'activo', '2025-03-10'),
+  ('P-0002', 'Energía del Sur SA', 'Av. de la Constitución 45, Sevilla', 'info@energiasur.example', '954234567', 'Manuel Reyes', 'Luz y Gas', 'https://energiasur.example', 'activo', '2025-05-22'),
+  ('P-0003', 'GasPro Ibérica SL', 'Ronda de Toledo 8, Madrid', 'hola@gaspro.example', '915345678', 'Lucía Fernández', 'Gas', 'https://gaspro.example', 'activo', '2026-01-15'),
+  ('P-0004', 'Soluciones Energéticas Levante SL', 'Av. del Puerto 100, Valencia', 'contacto@levanteenergia.example', '963456789', 'Jordi Vidal', 'Luz y Gas', 'https://levanteenergia.example', 'activo', '2024-11-05'),
+  ('P-0005', 'PowerPoint Renovables SL', 'Calle Triana 3, Las Palmas', 'info@ppr.example', '928567890', 'Carmen Suárez', 'Renovables', 'https://ppr.example', 'inactivo', '2024-06-18'),
+  ('P-0006', 'Cliente Directo Canarias SL', 'Av. Marítima 22, Santa Cruz de Tenerife', 'contacto@directocanarias.example', '922678901', 'Pedro Hernández', 'Luz y Gas', 'https://directocanarias.example', 'activo', '2025-09-01')
 on conflict (id) do nothing;
 
 -- 2. Checks: variar el estado de onboarding (el alta ya crea las 5 filas en KO)

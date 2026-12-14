@@ -20,14 +20,12 @@ create table if not exists public.partners (
   sector text,
   url_web text,
   estado text not null default 'activo' check (estado in ('activo', 'inactivo')),
-  categoria text,
   fecha_alta date not null default current_date,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 create index if not exists idx_partners_estado on public.partners (estado);
-create index if not exists idx_partners_categoria on public.partners (categoria);
 create index if not exists idx_partners_nombre_empresa on public.partners (nombre_empresa);
 
 -- ----------------------------------------------------------------------------

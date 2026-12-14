@@ -11,10 +11,10 @@ const CAMPOS_AGRUPACION = {
     etiquetaPlural: 'partners',
     obtenerClave: (c) => c.partners?.nombre_empresa ?? c.id_partner,
   },
-  region: {
-    etiqueta: 'Región',
-    etiquetaPlural: 'regiones',
-    obtenerClave: (c) => c.partners?.region || 'Sin región',
+  ciudad: {
+    etiqueta: 'Ciudad',
+    etiquetaPlural: 'ciudades',
+    obtenerClave: (c) => c.partners?.ciudad || 'Sin ciudad',
   },
   sector: {
     etiqueta: 'Sector',
@@ -40,9 +40,9 @@ export default function Seguimiento() {
   const [opcionesPartner, setOpcionesPartner] = useState([])
   const [partnerSeleccionado, setPartnerSeleccionado] = useState(null)
 
-  const [regiones, setRegiones] = useState([])
+  const [ciudades, setCiudades] = useState([])
   const [sectores, setSectores] = useState([])
-  const [filterRegion, setFilterRegion] = useState('')
+  const [filterCiudad, setFilterCiudad] = useState('')
   const [filterSector, setFilterSector] = useState('')
 
   const [agrupacion, setAgrupacion] = useState('partner')
@@ -72,7 +72,7 @@ export default function Seguimiento() {
   useEffect(() => {
     if (mesDesde && mesHasta) fetchComisionesRango()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mesDesde, mesHasta, partnerSeleccionado, filterRegion, filterSector])
+  }, [mesDesde, mesHasta, partnerSeleccionado, filterCiudad, filterSector])
 
   async function fetchRangoDisponible() {
     const { data, error: err } = await supabase.from('cargas').select('periodo').order('periodo')
@@ -91,15 +91,15 @@ export default function Seguimiento() {
   }
 
   async function fetchFilterOptions() {
-    const { data, error: err } = await supabase.from('partners').select('region, sector')
+    const { data, error: err } = await supabase.from('partners').select('ciudad, sector')
     if (err) return
-    const regs = new Set()
+    const ciuds = new Set()
     const secs = new Set()
     for (const row of data) {
-      if (row.region) regs.add(row.region)
+      if (row.ciudad) ciuds.add(row.ciudad)
       if (row.sector) secs.add(row.sector)
     }
-    setRegiones([...regs].sort())
+    setCiudades([...ciuds].sort())
     setSectores([...secs].sort())
   }
 
@@ -116,20 +116,20 @@ export default function Seguimiento() {
     setLoading(true)
     setError('')
 
-    let idsPorRegionSector = null
-    if (filterRegion || filterSector) {
+    let idsPorCiudadSector = null
+    if (filterCiudad || filterSector) {
       let partnersQuery = supabase.from('partners').select('id')
-      if (filterRegion) partnersQuery = partnersQuery.eq('region', filterRegion)
+      if (filterCiudad) partnersQuery = partnersQuery.eq('ciudad', filterCiudad)
       if (filterSector) partnersQuery = partnersQuery.eq('sector', filterSector)
 
       const { data: partnersFiltrados, error: errFiltro } = await partnersQuery
       if (errFiltro) {
-        setError('Error al filtrar por región/sector: ' + errFiltro.message)
+        setError('Error al filtrar por ciudad/sector: ' + errFiltro.message)
         setLoading(false)
         return
       }
-      idsPorRegionSector = partnersFiltrados.map((p) => p.id)
-      if (idsPorRegionSector.length === 0) {
+      idsPorCiudadSector = partnersFiltrados.map((p) => p.id)
+      if (idsPorCiudadSector.length === 0) {
         setComisionesRango([])
         setLoading(false)
         return
@@ -138,12 +138,12 @@ export default function Seguimiento() {
 
     let query = supabase
       .from('comisiones')
-      .select('id_partner, periodo, n_contratos, total_comision, partners(nombre_empresa, region, sector)')
+      .select('id_partner, periodo, n_contratos, total_comision, partners(nombre_empresa, ciudad, sector)')
       .gte('periodo', mesDesde)
       .lte('periodo', mesHasta)
 
     if (partnerSeleccionado) query = query.eq('id_partner', partnerSeleccionado.id)
-    if (idsPorRegionSector) query = query.in('id_partner', idsPorRegionSector)
+    if (idsPorCiudadSector) query = query.in('id_partner', idsPorCiudadSector)
 
     const { data, error: err } = await query
     if (err) {
@@ -282,14 +282,14 @@ export default function Seguimiento() {
         </div>
 
         <label className="block text-sm">
-          <span className="field-label">Región</span>
+          <span className="field-label">Ciudad</span>
           <select
-            value={filterRegion}
-            onChange={(e) => setFilterRegion(e.target.value)}
+            value={filterCiudad}
+            onChange={(e) => setFilterCiudad(e.target.value)}
             className="input max-w-[170px]"
           >
-            <option value="">Todas las regiones</option>
-            {regiones.map((r) => (
+            <option value="">Todas las ciudades</option>
+            {ciudades.map((r) => (
               <option key={r} value={r}>
                 {r}
               </option>
@@ -313,12 +313,12 @@ export default function Seguimiento() {
           </select>
         </label>
 
-        {(partnerSeleccionado || busquedaPartner || filterRegion || filterSector) && (
+        {(partnerSeleccionado || busquedaPartner || filterCiudad || filterSector) && (
           <button
             onClick={() => {
               setPartnerSeleccionado(null)
               setBusquedaPartner('')
-              setFilterRegion('')
+              setFilterCiudad('')
               setFilterSector('')
             }}
             className="btn-ghost"
@@ -392,7 +392,7 @@ export default function Seguimiento() {
               className="input max-w-[160px]"
             >
               <option value="partner">Partner</option>
-              <option value="region">Región</option>
+              <option value="ciudad">Ciudad</option>
               <option value="sector">Sector</option>
             </select>
           </label>

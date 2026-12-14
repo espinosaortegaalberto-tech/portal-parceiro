@@ -9,10 +9,9 @@ const emptyPartner = {
   telefono: '',
   contacto: '',
   sector: '',
-  region: '',
+  ciudad: '',
   url_web: '',
   estado: 'activo',
-  categoria: '',
   fecha_alta: new Date().toISOString().slice(0, 10),
 }
 
@@ -127,20 +126,11 @@ export default function PartnerForm({ partner, onSave, onCancel, saving }) {
             />
           </Field>
 
-          <Field label="Región">
+          <Field label="Ciudad">
             <input
               type="text"
-              value={form.region || ''}
-              onChange={(e) => handleChange('region', e.target.value)}
-              className="input"
-            />
-          </Field>
-
-          <Field label="Categoría">
-            <input
-              type="text"
-              value={form.categoria || ''}
-              onChange={(e) => handleChange('categoria', e.target.value)}
+              value={form.ciudad || ''}
+              onChange={(e) => handleChange('ciudad', e.target.value)}
               className="input"
             />
           </Field>

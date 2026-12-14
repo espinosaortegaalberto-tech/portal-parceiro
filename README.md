@@ -60,6 +60,8 @@ Pasos:
    - `004_region_partners.sql` — añade el campo `region` a `partners`.
    - `005_comisiones_gas_potencia.sql` — añade `electricidad`/`gas`/`potencia_kva` a `ventas` y las columnas de comisión por combustible (`_luz`/`_gas`) a `comisiones`.
    - `006_config_alta_potencia.sql` — añade `potencia_umbral_kva`/`base_alta_potencia` a `configuracion_comisiones` y actualiza la función RPC de versionado.
+   - `007_nif_partners.sql` — añade el campo `nif` a `partners`.
+   - `008_ciudad_sin_categoria_partners.sql` — renombra `region` a `ciudad` y elimina `categoria` en `partners`.
 4. Verifica en **Table Editor** que se han creado las tablas: `partners`, `cargas`, `ventas`, `configuracion_comisiones`, `comisiones`, `checks`.
 
 ## Configuración manual de Entra ID SSO (pendiente para el final del proyecto)

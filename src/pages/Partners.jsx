@@ -15,11 +15,9 @@ export default function Partners() {
   const [search, setSearch] = useState('')
   const [searchDebounced, setSearchDebounced] = useState('')
   const [filterEstado, setFilterEstado] = useState('')
-  const [filterCategoria, setFilterCategoria] = useState('')
   const [filterSector, setFilterSector] = useState('')
   const [page, setPage] = useState(0)
 
-  const [categorias, setCategorias] = useState([])
   const [sectores, setSectores] = useState([])
 
   const [showForm, setShowForm] = useState(false)
@@ -40,7 +38,7 @@ export default function Partners() {
   useEffect(() => {
     fetchPartners()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchDebounced, filterEstado, filterCategoria, filterSector, page])
+  }, [searchDebounced, filterEstado, filterSector, page])
 
   useEffect(() => {
     fetchFilterOptions()
@@ -49,15 +47,12 @@ export default function Partners() {
   async function fetchFilterOptions() {
     const { data, error: err } = await supabase
       .from('partners')
-      .select('categoria, sector')
+      .select('sector')
     if (err) return
-    const cats = new Set()
     const secs = new Set()
     for (const row of data) {
-      if (row.categoria) cats.add(row.categoria)
       if (row.sector) secs.add(row.sector)
     }
-    setCategorias([...cats].sort())
     setSectores([...secs].sort())
   }
 
@@ -73,7 +68,6 @@ export default function Partners() {
       )
     }
     if (filterEstado) query = query.eq('estado', filterEstado)
-    if (filterCategoria) query = query.eq('categoria', filterCategoria)
     if (filterSector) query = query.eq('sector', filterSector)
 
     const from = page * PAGE_SIZE
@@ -122,10 +116,9 @@ export default function Partners() {
       telefono: form.telefono || null,
       contacto: form.contacto || null,
       sector: form.sector || null,
-      region: form.region || null,
+      ciudad: form.ciudad || null,
       url_web: form.url_web || null,
       estado: form.estado,
-      categoria: form.categoria || null,
       fecha_alta: form.fecha_alta || null,
     }
 
@@ -200,21 +193,6 @@ export default function Partners() {
           <option value="inactivo">Inactivo</option>
         </select>
         <select
-          value={filterCategoria}
-          onChange={(e) => {
-            setFilterCategoria(e.target.value)
-            setPage(0)
-          }}
-          className="input max-w-[200px]"
-        >
-          <option value="">Todas las categorías</option>
-          {categorias.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
           value={filterSector}
           onChange={(e) => {
             setFilterSector(e.target.value)
@@ -245,7 +223,6 @@ export default function Partners() {
               <th className="th-navy">Empresa</th>
               <th className="th-navy">NIF</th>
               <th className="th-navy">Sector</th>
-              <th className="th-navy">Categoría</th>
               <th className="th-navy">Contacto</th>
               <th className="th-navy">Estado</th>
               <th className="th-navy">Alta</th>
@@ -255,13 +232,13 @@ export default function Partners() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={9} className="px-4 py-8 text-center text-gris-azul">
+                <td colSpan={8} className="px-4 py-8 text-center text-gris-azul">
                   Cargando…
                 </td>
               </tr>
             ) : partners.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-8 text-center text-gris-azul">
+                <td colSpan={8} className="px-4 py-8 text-center text-gris-azul">
                   No se han encontrado partners.
                 </td>
               </tr>
@@ -286,7 +263,6 @@ export default function Partners() {
                   </td>
                   <td className="px-4 py-3">{p.nif || '—'}</td>
                   <td className="px-4 py-3">{p.sector || '—'}</td>
-                  <td className="px-4 py-3">{p.categoria || '—'}</td>
                   <td className="px-4 py-3">{p.contacto || p.email || '—'}</td>
                   <td className="px-4 py-3">
                     <span className={p.estado === 'activo' ? 'badge-ok' : 'badge-ko'}>
