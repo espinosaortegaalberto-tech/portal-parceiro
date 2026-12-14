@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import CargaExcel from '../components/CargaExcel'
+import VentaManualForm from '../components/VentaManualForm'
 
 function formatEuros(valor) {
   return Number(valor).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
@@ -12,6 +13,7 @@ export default function Comisiones() {
   const [comisiones, setComisiones] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [ventaManualAbierta, setVentaManualAbierta] = useState(false)
 
   useEffect(() => {
     fetchPeriodos()
@@ -33,7 +35,7 @@ export default function Comisiones() {
     }
     const unicos = [...new Set(data.map((d) => d.periodo))]
     setPeriodos(unicos)
-    if (unicos.length > 0) setPeriodoSeleccionado(unicos[0])
+    if (unicos.length > 0) setPeriodoSeleccionado((actual) => actual || unicos[0])
   }
 
   async function fetchComisiones(periodo) {
@@ -56,7 +58,8 @@ export default function Comisiones() {
 
   function handleCargaCompleta(periodo) {
     fetchPeriodos()
-    setPeriodoSeleccionado(periodo)
+    if (periodo === periodoSeleccionado) fetchComisiones(periodo)
+    else setPeriodoSeleccionado(periodo)
   }
 
   const totalPeriodo = comisiones.reduce((acc, c) => acc + Number(c.total_comision), 0)
@@ -65,9 +68,21 @@ export default function Comisiones() {
 
   return (
     <div>
-      <h2 className="mb-6 text-2xl font-bold tracking-tight text-navy">
-        Cálculo de comisiones mensuales
-      </h2>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-2xl font-bold tracking-tight text-navy">
+          Cálculo de comisiones mensuales
+        </h2>
+        <button onClick={() => setVentaManualAbierta(true)} className="btn-primary">
+          + Venta manual
+        </button>
+      </div>
+
+      {ventaManualAbierta && (
+        <VentaManualForm
+          onGuardada={handleCargaCompleta}
+          onCerrar={() => setVentaManualAbierta(false)}
+        />
+      )}
 
       <div className="mb-6">
         <CargaExcel onCargaCompleta={handleCargaCompleta} />
@@ -106,7 +121,7 @@ export default function Comisiones() {
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1700px] text-left text-sm">
+          <table className="w-full min-w-[1900px] text-left text-sm">
             <thead>
               <tr>
                 <th className="th-navy rounded-tl-xl" rowSpan={2}>
@@ -121,7 +136,7 @@ export default function Comisiones() {
                 >
                   Electricidad
                 </th>
-                <th className="th-navy border-l-2 border-azul !bg-azul/25 text-center" colSpan={5}>
+                <th className="th-navy border-l-2 border-azul !bg-azul/25 text-center" colSpan={7}>
                   Gas
                 </th>
                 <th className="th-navy rounded-tr-xl text-right" rowSpan={2}>
@@ -141,19 +156,21 @@ export default function Comisiones() {
                 <th className="th-navy text-right">Base</th>
                 <th className="th-navy text-right">DD</th>
                 <th className="th-navy text-right">FE</th>
+                <th className="th-navy text-right">N SVA</th>
+                <th className="th-navy text-right">€ SVA</th>
                 <th className="th-navy text-right">Total gas</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={16} className="px-3 py-6 text-center text-gris-azul">
+                  <td colSpan={18} className="px-3 py-6 text-center text-gris-azul">
                     Cargando…
                   </td>
                 </tr>
               ) : comisiones.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="px-3 py-6 text-center text-gris-azul">
+                  <td colSpan={18} className="px-3 py-6 text-center text-gris-azul">
                     No hay comisiones calculadas para este periodo.
                   </td>
                 </tr>
@@ -192,6 +209,8 @@ export default function Comisiones() {
                     </td>
                     <td className="px-3 py-2 text-right">{c.n_dd_gas}</td>
                     <td className="px-3 py-2 text-right">{c.n_fe_gas}</td>
+                    <td className="px-3 py-2 text-right">{c.n_sva_gas}</td>
+                    <td className="px-3 py-2 text-right">{formatEuros(c.total_bonus_sva_gas)}</td>
                     <td className="px-3 py-2 text-right font-semibold">
                       {formatEuros(c.total_comision_gas)}
                     </td>
@@ -208,7 +227,7 @@ export default function Comisiones() {
                 <tr className="border-t-2 border-navy font-semibold">
                   <td className="px-3 py-2">Total periodo</td>
                   <td className="px-3 py-2 text-right">{totalContratos}</td>
-                  <td className="px-3 py-2" colSpan={13}></td>
+                  <td className="px-3 py-2" colSpan={15}></td>
                   <td className="px-3 py-2 text-right">{formatEuros(totalPeriodo)}</td>
                 </tr>
               </tfoot>

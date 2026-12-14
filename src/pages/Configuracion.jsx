@@ -113,6 +113,10 @@ export default function Configuracion() {
         vigente; los cálculos de comisiones ya realizados conservan su propio snapshot y no se ven
         afectados.
       </p>
+      <p className="mb-6 text-sm text-navy">
+        Estos parámetros se aplican igual a <strong>electricidad y gas</strong>, y cada uno calcula su
+        escalón con sus propios contratos. La base de alta potencia solo afecta a electricidad.
+      </p>
 
       {error && (
         <div className="mb-4 rounded-xl border border-rojo/20 bg-rojo/10 px-3 py-2.5 text-sm text-rojo">

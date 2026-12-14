@@ -84,7 +84,15 @@ function calcularComisionCombustible(contratos, config, esElectricidad) {
 // config: fila de configuracion_comisiones (o su snapshot).
 export function calcularComisionPartner(ventasPartner, config) {
   const contratosLuz = ventasPartner.filter((v) => v.electricidad)
-  const contratosGas = ventasPartner.filter((v) => v.gas)
+  // El gas puede tener su propio débito directo / factura electrónica (ventas
+  // manuales); si no viene informado, vale el mismo que el de electricidad.
+  const contratosGas = ventasPartner
+    .filter((v) => v.gas)
+    .map((v) => ({
+      ...v,
+      debito_directo: v.debito_directo_gas ?? v.debito_directo,
+      factura_electronica: v.factura_electronica_gas ?? v.factura_electronica,
+    }))
 
   const luz = calcularComisionCombustible(contratosLuz, config, true)
   const gas = calcularComisionCombustible(contratosGas, config, false)

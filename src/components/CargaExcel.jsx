@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { parseExcelFile, detectarPeriodo } from '../lib/parseExcel'
 import { normalizarNombre } from '../lib/parsePartnersExcel'
-import { calcularComisionesPeriodo } from '../lib/calculoComisiones'
+import { CARGA_MANUAL, obtenerVentasPeriodo, recalcularComisiones } from '../lib/comisionesDb'
 
 // Calcula el siguiente código P-XXXX libre a partir de los partners existentes.
 function siguienteNumeroPartner(partnersExistentes) {
@@ -120,6 +120,7 @@ export default function CargaExcel({ onCargaCompleta }) {
       .from('cargas')
       .select('id, n_filas, fecha_carga')
       .eq('periodo', periodo)
+      .neq('nombre_fichero', CARGA_MANUAL)
       .maybeSingle()
 
     if (errCarga) {
@@ -141,6 +142,28 @@ export default function CargaExcel({ onCargaCompleta }) {
     setError('')
 
     try {
+      // Los contratos ya registrados a mano no se vuelven a cargar desde el Excel.
+      const { data: cargasManuales, error: errManuales } = await supabase
+        .from('cargas')
+        .select('id')
+        .eq('periodo', periodo)
+        .eq('nombre_fichero', CARGA_MANUAL)
+      if (errManuales) throw new Error('Error al consultar las ventas manuales: ' + errManuales.message)
+
+      let cpesManuales = new Set()
+      if (cargasManuales.length > 0) {
+        const idsManuales = new Set(cargasManuales.map((c) => c.id))
+        const ventasPeriodo = await obtenerVentasPeriodo(periodo)
+        cpesManuales = new Set(
+          ventasPeriodo
+            .filter((v) => idsManuales.has(v.carga_id))
+            .map((v) => v.id_contrato.toUpperCase())
+        )
+      }
+      const filasACargar = pendiente.filasValidas.filter(
+        (f) => !cpesManuales.has(String(f.id_contrato).toUpperCase())
+      )
+
       if (reemplazar && pendiente.cargaExistente) {
         const { error: errDelete } = await supabase
           .from('cargas')
@@ -165,7 +188,7 @@ export default function CargaExcel({ onCargaCompleta }) {
         .insert({
           periodo,
           nombre_fichero: pendiente.file.name,
-          n_filas: pendiente.filasValidas.length,
+          n_filas: filasACargar.length,
           usuario: userData?.user?.email ?? null,
         })
         .select()
@@ -173,7 +196,7 @@ export default function CargaExcel({ onCargaCompleta }) {
 
       if (errInsertCarga) throw new Error('Error al registrar la carga: ' + errInsertCarga.message)
 
-      const ventasParaInsertar = pendiente.filasValidas.map((f) => ({
+      const ventasParaInsertar = filasACargar.map((f) => ({
         id_partner: f.id_partner,
         carga_id: nuevaCarga.id,
         periodo,
@@ -192,35 +215,13 @@ export default function CargaExcel({ onCargaCompleta }) {
         if (errVentas) throw new Error('Error al insertar ventas: ' + errVentas.message)
       }
 
-      const { data: config, error: errConfig } = await supabase
-        .from('configuracion_comisiones')
-        .select('*')
-        .eq('vigente', true)
-        .maybeSingle()
-
-      if (errConfig || !config) {
-        throw new Error(
-          'No se ha podido cargar la configuración de comisiones vigente: ' +
-            (errConfig?.message ?? 'no encontrada')
-        )
-      }
-
-      const comisionesCalculadas = calcularComisionesPeriodo(ventasParaInsertar, config)
-      const comisionesParaInsertar = comisionesCalculadas.map((c) => ({
-        ...c,
-        periodo,
-        config_snapshot: config,
-      }))
-
-      const { error: errUpsert } = await supabase
-        .from('comisiones')
-        .upsert(comisionesParaInsertar, { onConflict: 'id_partner,periodo' })
-
-      if (errUpsert) throw new Error('Error al guardar las comisiones calculadas: ' + errUpsert.message)
+      // Se recalcula desde la base de datos para incluir también las ventas manuales.
+      const comisionesCalculadas = await recalcularComisiones(periodo)
 
       setResumen({
         periodo,
-        nFilasOk: pendiente.filasValidas.length,
+        nFilasOk: filasACargar.length,
+        nYaManuales: pendiente.filasValidas.length - filasACargar.length,
         nErrores: pendiente.erroresValidacion.length,
         erroresValidacion: pendiente.erroresValidacion,
         excluidosPorEstado: pendiente.excluidosPorEstado,
@@ -251,6 +252,9 @@ export default function CargaExcel({ onCargaCompleta }) {
           <ul className="mt-2 list-disc pl-5">
             <li>{resumen.nFilasOk} filas cargadas correctamente</li>
             <li>{resumen.excluidosPorEstado} filas excluidas por no tener estado OK</li>
+            {resumen.nYaManuales > 0 && (
+              <li>{resumen.nYaManuales} filas omitidas porque ya estaban registradas a mano</li>
+            )}
             <li>{resumen.nErrores} filas con errores (descartadas)</li>
             <li>{resumen.nPartnersAfectados} partners con comisión calculada</li>
             {resumen.partnersNuevos.length > 0 && (

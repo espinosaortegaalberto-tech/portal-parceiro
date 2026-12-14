@@ -162,6 +162,26 @@ describe('calcularComisionPartner — contratos duales (electricidad + gas)', ()
     expect(resultado.total_comision_gas).toBe(2 * 26)
   })
 
+  it('el gas usa su propio DD/FE si está informado y, si no, el de electricidad', () => {
+    const conValoresPropios = {
+      ...venta({ electricidad: true, gas: true, dd: true, fe: false }),
+      debito_directo_gas: false,
+      factura_electronica_gas: true,
+    }
+    const propios = calcularComisionPartner([conValoresPropios], configDefault)
+
+    expect(propios.total_bonus_dd_luz).toBe(4)
+    expect(propios.total_bonus_fe_luz).toBe(0)
+    expect(propios.total_bonus_dd_gas).toBe(0)
+    expect(propios.total_bonus_fe_gas).toBe(1)
+
+    const sinInformar = {
+      ...venta({ electricidad: true, gas: true, dd: true }),
+      debito_directo_gas: null,
+    }
+    expect(calcularComisionPartner([sinInformar], configDefault).total_bonus_dd_gas).toBe(4)
+  })
+
   it('el override de potencia solo aplica a electricidad, nunca a gas', () => {
     const ventasPartner = [venta({ electricidad: true, gas: true, potencia: 30 })]
     const resultado = calcularComisionPartner(ventasPartner, configDefault)
