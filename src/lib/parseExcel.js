@@ -8,12 +8,14 @@ const COLUMNAS_REQUERIDAS = [
   'potencia',
   'sva',
   'estado_ucloud_e',
+  'estado_ucloud_g',
   'data_de_ativacao_e',
   'tipo_de_conta',
   'faturacao_eletronica',
 ]
 
-// Únicos estados de "Estado Ucloud E" que se consideran contrato OK a efectos de comisión.
+// Únicos estados que se consideran OK a efectos de comisión, tanto para la
+// electricidad ("Estado Ucloud E") como para el gas ("Estado Ucloud G").
 const ESTADOS_OK = ['Contrato Activado não Factur.', 'Contrato em Vigor']
 
 export function normalizarCabecera(texto) {
@@ -145,11 +147,19 @@ export async function parseExcelFile(file) {
       return
     }
 
+    // Un contrato dual solo se paga si la electricidad Y el gas están OK.
+    if (gas && !ESTADOS_OK_NORMALIZADOS.has(normalizarTexto(get('estado_ucloud_g')))) {
+      excluidosPorEstado += 1
+      return
+    }
+
     const potencia = get('potencia')
+    const cui = gas ? String(get('cui') ?? '').trim() : ''
 
     filas.push({
       nombre_partner: String(nombrePartner).trim(),
       id_contrato: String(idContrato).trim(),
+      cui: cui || null,
       fecha_cierre: parseFecha(get('data_de_ativacao_e')),
       electricidad,
       gas,
@@ -160,7 +170,13 @@ export async function parseExcelFile(file) {
     })
   })
 
-  return { filas, errores, excluidosPorEstado, columnasDetectadas: cabecerasOriginales, columnasFaltantes: [] }
+  return {
+    filas,
+    errores,
+    excluidosPorEstado,
+    columnasDetectadas: cabecerasOriginales,
+    columnasFaltantes: [],
+  }
 }
 
 // Deduce el periodo (YYYY-MM) más frecuente a partir de fecha_cierre.

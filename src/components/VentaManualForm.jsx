@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { CARGA_MANUAL, recalcularComisiones } from '../lib/comisionesDb'
+import { normalizarCodigo } from '../lib/ventasManuales'
 
 const ventaVacia = {
-  cpe: '',
   electricidad: true,
+  cpe: '',
   potencia: '',
   ddLuz: false,
   feLuz: false,
   gas: false,
+  cui: '',
   ddGas: false,
   feGas: false,
   sva: false,
@@ -25,10 +27,30 @@ function formatEuros(valor) {
   return Number(valor).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 }
 
+const FALTA_MIGRACION_GAS =
+  'Para registrar ventas de gas falta ejecutar en Supabase las migraciones 009 y 010.'
+
+// ¿Hay ya en el periodo una venta con este código para ese suministro?
+async function comprobarRepetida(periodo, columna, codigo, suministro, etiqueta) {
+  const { data, error } = await supabase
+    .from('ventas')
+    .select('id')
+    .eq('periodo', periodo)
+    .eq(columna, codigo)
+    .eq(suministro, true)
+    .limit(1)
+  if (error) {
+    if (columna === 'cui') throw new Error(FALTA_MIGRACION_GAS)
+    throw new Error(`Error al comprobar el ${etiqueta}: ` + error.message)
+  }
+  if (data.length > 0) throw new Error(`Ya hay una venta con el ${etiqueta} ${codigo} en ${periodo}.`)
+}
+
 // Inserta una venta manual y recalcula la comisión del partner en ese mes.
 async function guardarVenta({ partner, fecha, venta }) {
   const periodo = fecha.slice(0, 7)
-  const cpe = venta.cpe.trim().toUpperCase()
+  const cpe = venta.electricidad ? normalizarCodigo(venta.cpe) : ''
+  const cui = venta.gas ? normalizarCodigo(venta.cui) : ''
 
   const { data: comision, error: errComision } = await supabase
     .from('comisiones')
@@ -44,18 +66,8 @@ async function guardarVenta({ partner, fecha, venta }) {
     )
   }
 
-  if (cpe) {
-    const { data: repetidas, error: errRepetidas } = await supabase
-      .from('ventas')
-      .select('id')
-      .eq('periodo', periodo)
-      .eq('id_contrato', cpe)
-      .limit(1)
-    if (errRepetidas) throw new Error('Error al comprobar el CPE: ' + errRepetidas.message)
-    if (repetidas.length > 0) {
-      throw new Error(`Ya hay una venta con el CPE ${cpe} en ${periodo}.`)
-    }
-  }
+  if (cpe) await comprobarRepetida(periodo, 'id_contrato', cpe, 'electricidad', 'CPE')
+  if (cui) await comprobarRepetida(periodo, 'cui', cui, 'gas', 'CUI')
 
   const { data: cargas, error: errCargas } = await supabase
     .from('cargas')
@@ -89,7 +101,7 @@ async function guardarVenta({ partner, fecha, venta }) {
       id_partner: partner.id,
       carga_id: cargaId,
       periodo,
-      id_contrato: cpe || `MANUAL-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      id_contrato: cpe || cui,
       fecha_cierre: fecha,
       electricidad: venta.electricidad,
       gas: venta.gas,
@@ -97,6 +109,7 @@ async function guardarVenta({ partner, fecha, venta }) {
       debito_directo: venta.electricidad && venta.ddLuz,
       factura_electronica: venta.electricidad && venta.feLuz,
       ...(venta.gas && {
+        cui,
         debito_directo_gas: venta.ddGas,
         factura_electronica_gas: venta.feGas,
       }),
@@ -107,11 +120,7 @@ async function guardarVenta({ partner, fecha, venta }) {
 
   if (errVenta) {
     if (cargaNueva) await supabase.from('cargas').delete().eq('id', cargaId)
-    if (/_gas/.test(errVenta.message)) {
-      throw new Error(
-        'Falta ejecutar en Supabase la migración 009_dd_fe_gas_ventas.sql para registrar ventas de gas.'
-      )
-    }
+    if (/_gas|'cui'/.test(errVenta.message)) throw new Error(FALTA_MIGRACION_GAS)
     throw new Error('Error al guardar la venta: ' + errVenta.message)
   }
 
@@ -179,6 +188,12 @@ export default function VentaManualForm({ onGuardada, onCerrar }) {
     }
     if (venta.electricidad && !(Number(venta.potencia) > 0)) {
       return setError('Indica la potencia contratada (kVA) de la electricidad.')
+    }
+    if (venta.electricidad && !normalizarCodigo(venta.cpe)) {
+      return setError('Indica el CPE de la electricidad.')
+    }
+    if (venta.gas && !normalizarCodigo(venta.cui)) {
+      return setError('Indica el CUI del gas.')
     }
 
     setSaving(true)
@@ -259,7 +274,7 @@ export default function VentaManualForm({ onGuardada, onCerrar }) {
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:w-1/2">
             <label className="block text-sm">
               <span className="field-label">
                 Fecha de la venta <span className="text-rojo">*</span>
@@ -272,18 +287,6 @@ export default function VentaManualForm({ onGuardada, onCerrar }) {
               />
               <span className="mt-1 block text-xs text-gris-azul">
                 Cuenta en el periodo {fecha ? fecha.slice(0, 7) : '—'}.
-              </span>
-            </label>
-            <label className="block text-sm">
-              <span className="field-label">CPE / referencia del contrato</span>
-              <input
-                type="text"
-                value={venta.cpe}
-                onChange={(e) => cambiar('cpe', e.target.value)}
-                className="input"
-              />
-              <span className="mt-1 block text-xs text-gris-azul">
-                Recomendado: evita que se cuente dos veces.
               </span>
             </label>
           </div>
@@ -299,6 +302,18 @@ export default function VentaManualForm({ onGuardada, onCerrar }) {
                 />
               </legend>
               <div className={`space-y-3 ${venta.electricidad ? '' : 'opacity-40'}`}>
+                <label className="block text-sm">
+                  <span className="field-label">
+                    CPE <span className="text-rojo">*</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={venta.cpe}
+                    disabled={!venta.electricidad}
+                    onChange={(e) => cambiar('cpe', e.target.value)}
+                    className="input"
+                  />
+                </label>
                 <label className="block text-sm">
                   <span className="field-label">Potencia contratada (kVA)</span>
                   <input
@@ -336,6 +351,18 @@ export default function VentaManualForm({ onGuardada, onCerrar }) {
                 />
               </legend>
               <div className={`space-y-3 ${venta.gas ? '' : 'opacity-40'}`}>
+                <label className="block text-sm">
+                  <span className="field-label">
+                    CUI <span className="text-rojo">*</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={venta.cui}
+                    disabled={!venta.gas}
+                    onChange={(e) => cambiar('cui', e.target.value)}
+                    className="input"
+                  />
+                </label>
                 <Casilla
                   etiqueta="Débito directo (DD)"
                   marcada={venta.ddGas}

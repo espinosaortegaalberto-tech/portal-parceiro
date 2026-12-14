@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import { parseExcelFile, detectarPeriodo } from '../lib/parseExcel'
 import { normalizarNombre } from '../lib/parsePartnersExcel'
 import { CARGA_MANUAL, obtenerVentasPeriodo, recalcularComisiones } from '../lib/comisionesDb'
+import { descontarVentasManuales } from '../lib/ventasManuales'
 
 // Calcula el siguiente código P-XXXX libre a partir de los partners existentes.
 function siguienteNumeroPartner(partnersExistentes) {
@@ -142,7 +143,7 @@ export default function CargaExcel({ onCargaCompleta }) {
     setError('')
 
     try {
-      // Los contratos ya registrados a mano no se vuelven a cargar desde el Excel.
+      // Lo ya registrado a mano no se vuelve a cargar desde el Excel.
       const { data: cargasManuales, error: errManuales } = await supabase
         .from('cargas')
         .select('id')
@@ -150,19 +151,17 @@ export default function CargaExcel({ onCargaCompleta }) {
         .eq('nombre_fichero', CARGA_MANUAL)
       if (errManuales) throw new Error('Error al consultar las ventas manuales: ' + errManuales.message)
 
-      let cpesManuales = new Set()
+      let ventasManuales = []
       if (cargasManuales.length > 0) {
         const idsManuales = new Set(cargasManuales.map((c) => c.id))
         const ventasPeriodo = await obtenerVentasPeriodo(periodo)
-        cpesManuales = new Set(
-          ventasPeriodo
-            .filter((v) => idsManuales.has(v.carga_id))
-            .map((v) => v.id_contrato.toUpperCase())
-        )
+        ventasManuales = ventasPeriodo.filter((v) => idsManuales.has(v.carga_id))
       }
-      const filasACargar = pendiente.filasValidas.filter(
-        (f) => !cpesManuales.has(String(f.id_contrato).toUpperCase())
-      )
+      const {
+        filas: filasACargar,
+        nOmitidas,
+        nParciales,
+      } = descontarVentasManuales(pendiente.filasValidas, ventasManuales)
 
       if (reemplazar && pendiente.cargaExistente) {
         const { error: errDelete } = await supabase
@@ -201,6 +200,7 @@ export default function CargaExcel({ onCargaCompleta }) {
         carga_id: nuevaCarga.id,
         periodo,
         id_contrato: f.id_contrato,
+        ...(f.cui && { cui: f.cui }),
         fecha_cierre: f.fecha_cierre,
         electricidad: f.electricidad,
         gas: f.gas,
@@ -221,7 +221,8 @@ export default function CargaExcel({ onCargaCompleta }) {
       setResumen({
         periodo,
         nFilasOk: filasACargar.length,
-        nYaManuales: pendiente.filasValidas.length - filasACargar.length,
+        nYaManuales: nOmitidas,
+        nParcialesManuales: nParciales,
         nErrores: pendiente.erroresValidacion.length,
         erroresValidacion: pendiente.erroresValidacion,
         excluidosPorEstado: pendiente.excluidosPorEstado,
@@ -254,6 +255,12 @@ export default function CargaExcel({ onCargaCompleta }) {
             <li>{resumen.excluidosPorEstado} filas excluidas por no tener estado OK</li>
             {resumen.nYaManuales > 0 && (
               <li>{resumen.nYaManuales} filas omitidas porque ya estaban registradas a mano</li>
+            )}
+            {resumen.nParcialesManuales > 0 && (
+              <li>
+                {resumen.nParcialesManuales} filas cargadas solo en parte: la electricidad o el gas
+                ya estaba registrado a mano
+              </li>
             )}
             <li>{resumen.nErrores} filas con errores (descartadas)</li>
             <li>{resumen.nPartnersAfectados} partners con comisión calculada</li>
