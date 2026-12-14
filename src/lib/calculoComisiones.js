@@ -26,6 +26,20 @@ export function calcularEscalon(nContratos, config) {
   return { escalon: 3, base: Number(config.base_escalon_3) }
 }
 
+export function esAltaPotencia(venta, config) {
+  return venta.potencia_kva != null && Number(venta.potencia_kva) > Number(config.potencia_umbral_kva)
+}
+
+// El gas puede tener su propio débito directo / factura electrónica (ventas
+// manuales); si no viene informado, vale el mismo que el de electricidad.
+function ventaDeGas(venta) {
+  return {
+    ...venta,
+    debito_directo: venta.debito_directo_gas ?? venta.debito_directo,
+    factura_electronica: venta.factura_electronica_gas ?? venta.factura_electronica,
+  }
+}
+
 // Calcula el desglose de comisión de un combustible (electricidad o gas) a
 // partir de los contratos de ESE combustible. `esElectricidad` activa el
 // override de potencia >20,7 kVA (solo aplica a electricidad).
@@ -33,14 +47,11 @@ function calcularComisionCombustible(contratos, config, esElectricidad) {
   const nContratos = contratos.length
   const { escalon, base } = calcularEscalon(nContratos, config)
 
-  const umbralPotencia = Number(config.potencia_umbral_kva)
   const baseAltaPotencia = Number(config.base_alta_potencia)
 
   let nAltaPotencia = 0
   const totalBase = contratos.reduce((acc, v) => {
-    const altaPotencia =
-      esElectricidad && v.potencia_kva != null && Number(v.potencia_kva) > umbralPotencia
-    if (altaPotencia) {
+    if (esElectricidad && esAltaPotencia(v, config)) {
       nAltaPotencia += 1
       return acc + baseAltaPotencia
     }
@@ -84,15 +95,7 @@ function calcularComisionCombustible(contratos, config, esElectricidad) {
 // config: fila de configuracion_comisiones (o su snapshot).
 export function calcularComisionPartner(ventasPartner, config) {
   const contratosLuz = ventasPartner.filter((v) => v.electricidad)
-  // El gas puede tener su propio débito directo / factura electrónica (ventas
-  // manuales); si no viene informado, vale el mismo que el de electricidad.
-  const contratosGas = ventasPartner
-    .filter((v) => v.gas)
-    .map((v) => ({
-      ...v,
-      debito_directo: v.debito_directo_gas ?? v.debito_directo,
-      factura_electronica: v.factura_electronica_gas ?? v.factura_electronica,
-    }))
+  const contratosGas = ventasPartner.filter((v) => v.gas).map(ventaDeGas)
 
   const luz = calcularComisionCombustible(contratosLuz, config, true)
   const gas = calcularComisionCombustible(contratosGas, config, false)
@@ -133,6 +136,39 @@ export function calcularComisionPartner(ventasPartner, config) {
     // Gran total: comisión de electricidad + comisión de gas.
     total_comision: luz.totalComision + gas.totalComision,
   }
+}
+
+// Reparte en € la comisión de UN partner en un periodo entre sus ventas. La base
+// (escalón) y la tarifa SVA dependen de todas las ventas del mes, así que hay
+// que pasarle todas. La suma de los totales coincide con la comisión del partner.
+export function calcularDetalleVentas(ventasPartner, config) {
+  const resumen = calcularComisionPartner(ventasPartner, config)
+
+  function detalle(venta, base, tarifaSva) {
+    const importes = {
+      base,
+      dd: venta.debito_directo ? Number(config.bonus_dd) : 0,
+      fe: venta.factura_electronica ? Number(config.bonus_fe) : 0,
+      sva: venta.sva ? tarifaSva : 0,
+    }
+    return { ...importes, total: importes.base + importes.dd + importes.fe + importes.sva }
+  }
+
+  return ventasPartner.map((venta) => {
+    const altaPotencia = Boolean(venta.electricidad) && esAltaPotencia(venta, config)
+    const luz = venta.electricidad
+      ? detalle(
+          venta,
+          altaPotencia ? Number(config.base_alta_potencia) : resumen.base_luz,
+          resumen.tarifa_sva_luz
+        )
+      : null
+    const gas = venta.gas
+      ? detalle(ventaDeGas(venta), resumen.base_gas, resumen.tarifa_sva_gas)
+      : null
+
+    return { venta, altaPotencia, luz, gas, total: (luz?.total ?? 0) + (gas?.total ?? 0), resumen }
+  })
 }
 
 // ventas: array de ventas de TODOS los partners en un periodo.

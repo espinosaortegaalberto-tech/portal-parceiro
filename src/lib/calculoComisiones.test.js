@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { calcularComisionPartner, calcularComisionesPeriodo } from './calculoComisiones'
+import {
+  calcularComisionPartner,
+  calcularComisionesPeriodo,
+  calcularDetalleVentas,
+} from './calculoComisiones'
 
 const configDefault = {
   base_escalon_1: 26,
@@ -206,5 +210,28 @@ describe('calcularComisionesPeriodo', () => {
     expect(p1.n_contratos).toBe(2)
     expect(p2.n_contratos).toBe(1)
     expect(p2.n_contratos_gas).toBe(1)
+  })
+})
+
+describe('calcularDetalleVentas', () => {
+  it('reparte en € por venta y la suma coincide con la comisión del partner', () => {
+    const ventasPartner = [
+      venta({ dd: true, fe: true, sva: true }),
+      venta({ potencia: 30 }),
+      venta({ gas: true, dd: true }),
+      ...Array.from({ length: 4 }, () => venta()),
+    ]
+    const detalle = calcularDetalleVentas(ventasPartner, configDefault)
+
+    // 7 contratos de luz: escalón 2 (28€) y SVA en 1 de 7 (>=10%: 14€).
+    expect(detalle[0].luz).toEqual({ base: 28, dd: 4, fe: 1, sva: 14, total: 47 })
+    expect(detalle[1].altaPotencia).toBe(true)
+    expect(detalle[1].luz.base).toBe(60)
+    // El gas tiene su propio escalón: 1 contrato, 26€.
+    expect(detalle[2].gas).toEqual({ base: 26, dd: 4, fe: 0, sva: 0, total: 30 })
+    expect(detalle[0].gas).toBeNull()
+
+    const suma = detalle.reduce((acc, d) => acc + d.total, 0)
+    expect(suma).toBe(calcularComisionPartner(ventasPartner, configDefault).total_comision)
   })
 })

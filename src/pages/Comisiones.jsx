@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import CargaExcel from '../components/CargaExcel'
 import VentaManualForm from '../components/VentaManualForm'
+import TablaVentas from '../components/TablaVentas'
 
 function formatEuros(valor) {
   return Number(valor).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
@@ -235,6 +236,8 @@ export default function Comisiones() {
           </table>
         </div>
       </div>
+
+      <TablaVentas comisiones={comisiones} />
     </div>
   )
 }
