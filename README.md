@@ -64,6 +64,7 @@ Pasos:
    - `008_ciudad_sin_categoria_partners.sql` — renombra `region` a `ciudad` y elimina `categoria` en `partners`.
    - `009_dd_fe_gas_ventas.sql` — añade `debito_directo_gas`/`factura_electronica_gas` a `ventas`, usado por las ventas manuales con gas.
    - `010_cui_ventas.sql` — añade `cui` a `ventas` (código del punto de gas).
+   - `011_check_encuesta_feedback.sql` — añade el check `encuesta_feedback` y lo crea en KO para los partners existentes.
 4. Verifica en **Table Editor** que se han creado las tablas: `partners`, `cargas`, `ventas`, `configuracion_comisiones`, `comisiones`, `checks`.
 
 ## Configuración manual de Entra ID SSO (pendiente para el final del proyecto)

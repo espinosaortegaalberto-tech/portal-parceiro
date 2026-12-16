@@ -168,7 +168,7 @@ export default function Checks() {
       )}
 
       <div className="table-card overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-sm">
+        <table className="w-full min-w-[1000px] text-left text-sm">
           <thead>
             <tr>
               <th className="th-navy">Partner</th>
@@ -183,13 +183,13 @@ export default function Checks() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gris-azul">
+                <td colSpan={TIPOS_CHECK.length + 2} className="px-4 py-8 text-center text-gris-azul">
                   Cargando…
                 </td>
               </tr>
             ) : partners.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gris-azul">
+                <td colSpan={TIPOS_CHECK.length + 2} className="px-4 py-8 text-center text-gris-azul">
                   No se han encontrado partners.
                 </td>
               </tr>

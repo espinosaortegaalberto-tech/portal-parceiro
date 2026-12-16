@@ -143,7 +143,8 @@ create table if not exists public.checks (
       'materiales_formacion',
       'credenciales_broker',
       'materiales_trade_marketing',
-      'tarjeta_carburante'
+      'tarjeta_carburante',
+      'encuesta_feedback'
     )
   ),
   estado text not null default 'KO' check (estado in ('KO', 'OK')),
@@ -155,7 +156,7 @@ create index if not exists idx_checks_id_partner on public.checks (id_partner);
 create index if not exists idx_checks_estado on public.checks (estado);
 
 -- ----------------------------------------------------------------------------
--- Trigger: crear las 5 filas de checks en KO al dar de alta un partner
+-- Trigger: crear las 6 filas de checks en KO al dar de alta un partner
 -- ----------------------------------------------------------------------------
 create or replace function public.crear_checks_iniciales()
 returns trigger
@@ -168,7 +169,8 @@ begin
     (new.id, 'materiales_formacion', 'KO'),
     (new.id, 'credenciales_broker', 'KO'),
     (new.id, 'materiales_trade_marketing', 'KO'),
-    (new.id, 'tarjeta_carburante', 'KO')
+    (new.id, 'tarjeta_carburante', 'KO'),
+    (new.id, 'encuesta_feedback', 'KO')
   on conflict (id_partner, tipo_check) do nothing;
   return new;
 end;
