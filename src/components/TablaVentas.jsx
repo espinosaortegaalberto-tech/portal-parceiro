@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { obtenerVentasPeriodo } from '../lib/comisionesDb'
+import { guardarFechaBaja, obtenerVentasPeriodo } from '../lib/comisionesDb'
+import { diasRegularizacion, duracionContrato, esRegularizacion } from '../lib/regularizaciones'
 import { calcularDetalleVentas } from '../lib/calculoComisiones'
 
 const PAGE_SIZE = 20
-const N_COLUMNAS = 14
+const N_COLUMNAS = 17
 
 function formatEuros(valor) {
   return Number(valor).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
@@ -50,7 +51,8 @@ export default function TablaVentas({ comisiones }) {
   const [error, setError] = useState('')
   const [busqueda, setBusqueda] = useState('')
   const [pagina, setPagina] = useState(0)
-  const [seleccionada, setSeleccionada] = useState(null)
+  const [idSeleccionada, setIdSeleccionada] = useState(null)
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     let cancelado = false
@@ -87,7 +89,14 @@ export default function TablaVentas({ comisiones }) {
     return () => {
       cancelado = true
     }
-  }, [comisiones])
+  }, [comisiones, version])
+
+  const seleccionada = filas.find((f) => f.venta.id === idSeleccionada)
+
+  async function guardarBaja(venta, fecha) {
+    await guardarFechaBaja(venta, fecha)
+    setVersion((v) => v + 1)
+  }
 
   const filtradas = useMemo(() => {
     const texto = busqueda.trim().toLowerCase()
@@ -137,13 +146,22 @@ export default function TablaVentas({ comisiones }) {
           <thead>
             <tr>
               <th className="th-navy rounded-tl-xl" rowSpan={2}>
-                Fecha
+                Fecha alta
               </th>
               <th className="th-navy" rowSpan={2}>
                 Partner
               </th>
               <th className="th-navy" rowSpan={2}>
                 CPE / CUI
+              </th>
+              <th className="th-navy" rowSpan={2}>
+                Fecha baja
+              </th>
+              <th className="th-navy text-right" rowSpan={2}>
+                Duración (días)
+              </th>
+              <th className="th-navy text-center" rowSpan={2}>
+                Regularización
               </th>
               <th
                 className="th-navy border-l-2 border-naranja !bg-naranja/25 text-center"
@@ -188,7 +206,7 @@ export default function TablaVentas({ comisiones }) {
               visibles.map((fila) => (
                 <tr
                   key={fila.venta.id}
-                  onClick={() => setSeleccionada(fila)}
+                  onClick={() => setIdSeleccionada(fila.venta.id)}
                   className="cursor-pointer border-b border-gris-azul/10 hover:bg-peach/50"
                 >
                   <td className="px-3 py-2">{formatFecha(fila.venta.fecha_cierre)}</td>
@@ -201,6 +219,15 @@ export default function TablaVentas({ comisiones }) {
                     {fila.venta.electricidad && <div>{fila.venta.id_contrato}</div>}
                     {fila.venta.gas && fila.venta.cui && (
                       <div className="text-gris-azul">{fila.venta.cui}</div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">{formatFecha(fila.venta.fecha_baja)}</td>
+                  <td className="px-3 py-2 text-right">{duracionContrato(fila.venta) ?? '—'}</td>
+                  <td className="px-3 py-2 text-center">
+                    {esRegularizacion(fila.venta, fila.config) ? (
+                      <span className="badge-ko">Sí</span>
+                    ) : (
+                      'No'
                     )}
                   </td>
                   <Importes detalle={fila.luz} borde="border-naranja/30" />
@@ -239,7 +266,12 @@ export default function TablaVentas({ comisiones }) {
       </div>
 
       {seleccionada && (
-        <FichaVenta fila={seleccionada} onCerrar={() => setSeleccionada(null)} />
+        <FichaVenta
+          key={seleccionada.venta.id}
+          fila={seleccionada}
+          onGuardarBaja={guardarBaja}
+          onCerrar={() => setIdSeleccionada(null)}
+        />
       )}
     </div>
   )
@@ -259,7 +291,7 @@ function Importes({ detalle, borde }) {
   ))
 }
 
-function FichaVenta({ fila, onCerrar }) {
+function FichaVenta({ fila, onGuardarBaja, onCerrar }) {
   const { venta, luz, gas, total, resumen, config, altaPotencia, carga, partner } = fila
   const ddGas = venta.debito_directo_gas ?? venta.debito_directo
   const feGas = venta.factura_electronica_gas ?? venta.factura_electronica
@@ -345,6 +377,8 @@ function FichaVenta({ fila, onCerrar }) {
           )}
         </div>
 
+        <BajaContrato venta={venta} config={config} onGuardar={onGuardarBaja} />
+
         <div className="mt-5 flex items-center justify-between">
           <p className="text-navy">
             Total de la venta:{' '}
@@ -356,6 +390,60 @@ function FichaVenta({ fila, onCerrar }) {
         </div>
       </div>
     </div>
+  )
+}
+
+function BajaContrato({ venta, config, onGuardar }) {
+  const [fecha, setFecha] = useState(venta.fecha_baja ?? '')
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
+  const [aviso, setAviso] = useState('')
+
+  const duracion = duracionContrato(venta)
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError('')
+    setAviso('')
+    if (fecha && venta.fecha_cierre && fecha < venta.fecha_cierre) {
+      setError('La fecha de baja no puede ser anterior a la de alta.')
+      return
+    }
+    setGuardando(true)
+    try {
+      await onGuardar(venta, fecha)
+      setAviso('Guardado. El efecto en lo que se paga se ve en "Pagos a partners".')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="mt-5 rounded-xl bg-peach/50 p-4 text-sm text-navy">
+      <div className="flex flex-wrap items-end gap-3">
+        <label>
+          <span className="field-label">Fecha de baja</span>
+          <input
+            type="date"
+            value={fecha}
+            onChange={(e) => setFecha(e.target.value)}
+            className="input"
+          />
+        </label>
+        <button type="submit" disabled={guardando} className="btn-primary">
+          {guardando ? 'Guardando…' : 'Guardar baja'}
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-gris-azul">
+        {venta.fecha_baja
+          ? `Duración: ${duracion} días. Regularización: ${esRegularizacion(venta, config) ? 'Sí' : 'No'}.`
+          : `Activo${duracion === null ? '' : ` desde hace ${duracion} días`}. Si se da de baja antes de ${diasRegularizacion(config)} días, se regulariza.`}
+      </p>
+      {error && <p className="mt-2 text-rojo">{error}</p>}
+      {aviso && <p className="mt-2 font-medium">{aviso}</p>}
+    </form>
   )
 }
 

@@ -52,20 +52,6 @@ async function guardarVenta({ partner, fecha, venta }) {
   const cpe = venta.electricidad ? normalizarCodigo(venta.cpe) : ''
   const cui = venta.gas ? normalizarCodigo(venta.cui) : ''
 
-  const { data: comision, error: errComision } = await supabase
-    .from('comisiones')
-    .select('estado_pago')
-    .eq('id_partner', partner.id)
-    .eq('periodo', periodo)
-    .maybeSingle()
-  if (errComision) throw new Error('Error al comprobar la comisión: ' + errComision.message)
-  if (comision?.estado_pago === 'pagado') {
-    throw new Error(
-      `La comisión de ${partner.nombre_empresa} para ${periodo} ya está pagada. ` +
-        'Márcala como pendiente en "Pagos a partners" antes de añadir ventas.'
-    )
-  }
-
   if (cpe) await comprobarRepetida(periodo, 'id_contrato', cpe, 'electricidad', 'CPE')
   if (cui) await comprobarRepetida(periodo, 'cui', cui, 'gas', 'CUI')
 

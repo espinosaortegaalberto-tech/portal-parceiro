@@ -64,12 +64,13 @@ export function parseFecha(valor) {
 }
 
 // Lee el Excel de extracción del sistema (una fila por contrato) y devuelve
-// { filas, errores, excluidosPorEstado, columnasDetectadas, columnasFaltantes }.
+// { filas, errores, excluidosPorEstado, bajas, columnasDetectadas, columnasFaltantes }.
 // filas: ventas normalizadas con `nombre_partner` (aún sin resolver a id_partner:
 //   eso se hace después contra la tabla `partners`, ver CargaExcel.jsx).
 // errores: filas descartadas por datos incompletos o inconsistentes.
 // excluidosPorEstado: nº de filas descartadas solo por no tener un estado "OK"
 //   (no son un error de datos, se muestran aparte en el resumen de la carga).
+// bajas: contratos con fecha de baja, tengan el estado que tengan.
 export async function parseExcelFile(file) {
   const buffer = await file.arrayBuffer()
   const libro = XLSX.read(buffer, { type: 'array' })
@@ -82,6 +83,7 @@ export async function parseExcelFile(file) {
       filas: [],
       errores: [],
       excluidosPorEstado: 0,
+      bajas: [],
       columnasDetectadas: [],
       columnasFaltantes: COLUMNAS_REQUERIDAS,
     }
@@ -99,6 +101,7 @@ export async function parseExcelFile(file) {
       filas: [],
       errores: [],
       excluidosPorEstado: 0,
+      bajas: [],
       columnasDetectadas: cabecerasOriginales,
       columnasFaltantes,
     }
@@ -107,10 +110,30 @@ export async function parseExcelFile(file) {
   const filas = []
   const errores = []
   let excluidosPorEstado = 0
+  const bajas = []
 
   filasCrudas.forEach((filaCruda, index) => {
     const numeroFila = index + 2 // +1 por índice base 0, +1 por la cabecera
     const get = (col) => filaCruda[mapaCabeceras[col]]
+
+    // Las bajas se recogen antes de filtrar por estado: un contrato dado de baja
+    // ya no viene como OK. En un dual vale la primera de las dos fechas.
+    const esDual = normalizarTexto(get('oferta')).startsWith('viva')
+    const fechaBaja = [
+      parseFecha(get('data_de_baixa_e')),
+      esDual ? parseFecha(get('data_de_baixa_g')) : null,
+    ]
+      .filter(Boolean)
+      .sort()[0]
+    const cpeBaja = String(get('cpe') ?? '').trim()
+    if (fechaBaja && cpeBaja) {
+      bajas.push({
+        cpe: cpeBaja,
+        cui: esDual ? String(get('cui') ?? '').trim() || null : null,
+        fecha_baja: fechaBaja,
+        fecha_alta: parseFecha(get('data_de_ativacao_e')),
+      })
+    }
 
     const estado = get('estado_ucloud_e')
     if (!ESTADOS_OK_NORMALIZADOS.has(normalizarTexto(estado))) {
@@ -167,6 +190,7 @@ export async function parseExcelFile(file) {
       debito_directo: normalizarTexto(get('tipo_de_conta')) === 'debito direto',
       factura_electronica: normalizarTexto(get('faturacao_eletronica')) === 's',
       sva: normalizarTexto(get('sva')) !== '' && normalizarTexto(get('sva')) !== 'sem sva',
+      ...(fechaBaja && { fecha_baja: fechaBaja }),
     })
   })
 
@@ -174,6 +198,7 @@ export async function parseExcelFile(file) {
     filas,
     errores,
     excluidosPorEstado,
+    bajas,
     columnasDetectadas: cabecerasOriginales,
     columnasFaltantes: [],
   }

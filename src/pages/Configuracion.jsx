@@ -22,6 +22,16 @@ const campos = [
     label: 'Base de alta potencia (€/contrato)',
     hint: 'Sustituye a la base por escalón para esos contratos, sea cual sea el escalón del mes.',
   },
+  {
+    key: 'dias_regularizacion',
+    label: 'Días mínimos de contrato (regularización)',
+    hint: 'Una baja antes de estos días desde el alta se descuenta en la siguiente factura.',
+  },
+  {
+    key: 'dias_minimos_pago',
+    label: 'Días activos antes de pagar un contrato',
+    hint: 'Un contrato entra en el pago del día 20 cuando lleva más de estos días.',
+  },
 ]
 
 export default function Configuracion() {
@@ -77,6 +87,8 @@ export default function Configuracion() {
       p_sva_umbral_pct: Number(form.sva_umbral_pct),
       p_potencia_umbral_kva: Number(form.potencia_umbral_kva),
       p_base_alta_potencia: Number(form.base_alta_potencia),
+      p_dias_regularizacion: Number(form.dias_regularizacion ?? 90),
+      p_dias_minimos_pago: Number(form.dias_minimos_pago ?? 30),
     })
 
     setSaving(false)
@@ -136,7 +148,7 @@ export default function Configuracion() {
             <input
               type="number"
               step="0.01"
-              value={form[campo.key]}
+              value={form[campo.key] ?? ''}
               onChange={(e) => handleChange(campo.key, e.target.value)}
               className="input"
             />

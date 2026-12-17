@@ -52,3 +52,21 @@ describe('parseExcelFile — estado del gas', () => {
     expect(r.excluidosPorEstado).toBe(0)
   })
 })
+
+describe('parseExcelFile — bajas', () => {
+  it('recoge la baja aunque el contrato ya no esté en estado OK', async () => {
+    const r = await parseExcelFile(
+      fichero([
+        {
+          ...fila({ estadoE: 'Denúncia', estadoG: 'Denúncia' }),
+          'Data de Baixa E': '20/12/2026',
+          'Data de Baixa G': '15/12/2026',
+        },
+      ])
+    )
+    expect(r.filas).toEqual([])
+    expect(r.bajas).toEqual([
+      { cpe: 'CPE1', cui: 'CUI1', fecha_baja: '2026-12-15', fecha_alta: '2026-12-10' },
+    ])
+  })
+})

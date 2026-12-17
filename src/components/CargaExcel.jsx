@@ -2,8 +2,15 @@ import { useRef, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { parseExcelFile, detectarPeriodo } from '../lib/parseExcel'
 import { normalizarNombre } from '../lib/parsePartnersExcel'
-import { CARGA_MANUAL, obtenerVentasPeriodo, recalcularComisiones } from '../lib/comisionesDb'
-import { descontarVentasManuales } from '../lib/ventasManuales'
+import {
+  CARGA_MANUAL,
+  aplicarBajas,
+  buscarBajas,
+  obtenerVentasPeriodo,
+  recalcularComisiones,
+} from '../lib/comisionesDb'
+import { descontarVentasManuales, normalizarCodigo } from '../lib/ventasManuales'
+import { conservarBajas } from '../lib/regularizaciones'
 
 // Calcula el siguiente código P-XXXX libre a partir de los partners existentes.
 function siguienteNumeroPartner(partnersExistentes) {
@@ -54,7 +61,8 @@ export default function CargaExcel({ onCargaCompleta }) {
     setEstado(ESTADOS.PROCESANDO)
 
     try {
-      const { filas, errores, excluidosPorEstado, columnasFaltantes } = await parseExcelFile(file)
+      const { filas, errores, excluidosPorEstado, bajas, columnasFaltantes } =
+        await parseExcelFile(file)
 
       if (columnasFaltantes.length > 0) {
         setError(
@@ -101,11 +109,27 @@ export default function CargaExcel({ onCargaCompleta }) {
         filasValidas,
         erroresValidacion: errores,
         excluidosPorEstado,
+        bajas,
         partnersNuevos,
       })
       setEstado(ESTADOS.IDLE)
     } catch (err) {
       setError('Error al leer el Excel: ' + err.message)
+      setEstado(ESTADOS.IDLE)
+    }
+  }
+
+  // Fichero sin ventas nuevas: solo se apuntan las bajas, sin crear ninguna carga.
+  async function registrarSoloBajas() {
+    setEstado(ESTADOS.PROCESANDO)
+    setError('')
+    try {
+      const resultado = await aplicarBajas(pendiente.bajas)
+      setResumen({ soloBajas: true, ...resultado })
+      setEstado(ESTADOS.RESUMEN)
+      onCargaCompleta?.()
+    } catch (err) {
+      setError(err.message)
       setEstado(ESTADOS.IDLE)
     }
   }
@@ -157,11 +181,31 @@ export default function CargaExcel({ onCargaCompleta }) {
         const ventasPeriodo = await obtenerVentasPeriodo(periodo)
         ventasManuales = ventasPeriodo.filter((v) => idsManuales.has(v.carga_id))
       }
+      // La baja de un contrato cargado en otro mes no es una venta nueva.
+      const emparejadas = pendiente.bajas.length > 0 ? await buscarBajas(pendiente.bajas) : []
+      const deOtroMes = new Set(
+        emparejadas
+          .filter((e) => e.venta.periodo !== periodo)
+          .map((e) => normalizarCodigo(e.baja.cpe))
+      )
+      const filasNuevas = pendiente.filasValidas.filter(
+        (f) => !(f.fecha_baja && deOtroMes.has(normalizarCodigo(f.id_contrato)))
+      )
+
       const {
         filas: filasACargar,
         nOmitidas,
         nParciales,
-      } = descontarVentasManuales(pendiente.filasValidas, ventasManuales)
+      } = descontarVentasManuales(filasNuevas, ventasManuales)
+
+      // Antes de borrar la carga anterior se apartan sus ventas con baja.
+      let conservadas = []
+      if (reemplazar && pendiente.cargaExistente) {
+        const conBaja = new Set(emparejadas.map((e) => e.venta.id))
+        conservadas = (await obtenerVentasPeriodo(periodo)).filter(
+          (v) => v.carga_id === pendiente.cargaExistente.id && (v.fecha_baja || conBaja.has(v.id))
+        )
+      }
 
       if (reemplazar && pendiente.cargaExistente) {
         const { error: errDelete } = await supabase
@@ -195,7 +239,7 @@ export default function CargaExcel({ onCargaCompleta }) {
 
       if (errInsertCarga) throw new Error('Error al registrar la carga: ' + errInsertCarga.message)
 
-      const ventasParaInsertar = filasACargar.map((f) => ({
+      const ventasDelFichero = filasACargar.map((f) => ({
         id_partner: f.id_partner,
         carga_id: nuevaCarga.id,
         periodo,
@@ -208,7 +252,9 @@ export default function CargaExcel({ onCargaCompleta }) {
         debito_directo: f.debito_directo,
         factura_electronica: f.factura_electronica,
         sva: f.sva,
+        ...(f.fecha_baja && { fecha_baja: f.fecha_baja }),
       }))
+      const ventasParaInsertar = conservarBajas(ventasDelFichero, conservadas, nuevaCarga.id)
 
       for (const lote of chunk(ventasParaInsertar, 500)) {
         const { error: errVentas } = await supabase.from('ventas').insert(lote)
@@ -217,6 +263,7 @@ export default function CargaExcel({ onCargaCompleta }) {
 
       // Se recalcula desde la base de datos para incluir también las ventas manuales.
       const comisionesCalculadas = await recalcularComisiones(periodo)
+      const bajas = pendiente.bajas.length > 0 ? await aplicarBajas(pendiente.bajas) : null
 
       setResumen({
         periodo,
@@ -226,6 +273,8 @@ export default function CargaExcel({ onCargaCompleta }) {
         nErrores: pendiente.erroresValidacion.length,
         erroresValidacion: pendiente.erroresValidacion,
         excluidosPorEstado: pendiente.excluidosPorEstado,
+        nBajas: pendiente.bajas.length,
+        bajasSinVenta: bajas?.nSinVenta ?? 0,
         partnersNuevos: pendiente.partnersNuevos,
         nPartnersAfectados: comisionesCalculadas.length,
       })
@@ -247,7 +296,20 @@ export default function CargaExcel({ onCargaCompleta }) {
         </div>
       )}
 
-      {estado === ESTADOS.RESUMEN && resumen && (
+      {estado === ESTADOS.RESUMEN && resumen?.soloBajas && (
+        <div className="mb-4 rounded-xl border border-cian/25 bg-cian/10 p-4 text-sm text-navy">
+          <p className="font-semibold">Bajas registradas: {resumen.nRegistradas}.</p>
+          {resumen.nSinVenta > 0 && (
+            <p>{resumen.nSinVenta} bajas no corresponden a ninguna venta cargada.</p>
+          )}
+          <p>Las regularizaciones resultantes aparecen en "Pagos a partners".</p>
+          <button onClick={reset} className="btn-ghost mt-3">
+            Cargar otro fichero
+          </button>
+        </div>
+      )}
+
+      {estado === ESTADOS.RESUMEN && resumen && !resumen.soloBajas && (
         <div className="mb-4 rounded-xl border border-cian/25 bg-cian/10 p-4 text-sm text-navy">
           <p className="font-semibold">Carga completada para el periodo {resumen.periodo}.</p>
           <ul className="mt-2 list-disc pl-5">
@@ -263,6 +325,13 @@ export default function CargaExcel({ onCargaCompleta }) {
               </li>
             )}
             <li>{resumen.nErrores} filas con errores (descartadas)</li>
+            {resumen.nBajas > 0 && (
+              <li>
+                {resumen.nBajas} contratos con fecha de baja
+                {resumen.bajasSinVenta > 0 &&
+                  ` (${resumen.bajasSinVenta} sin ninguna venta cargada)`}
+              </li>
+            )}
             <li>{resumen.nPartnersAfectados} partners con comisión calculada</li>
             {resumen.partnersNuevos.length > 0 && (
               <li>{resumen.partnersNuevos.length} partners nuevos dados de alta automáticamente</li>
@@ -317,6 +386,8 @@ export default function CargaExcel({ onCargaCompleta }) {
                 <strong>{pendiente.file.name}</strong>: {pendiente.filasValidas.length} filas válidas,{' '}
                 {pendiente.excluidosPorEstado} excluidas por estado no OK,{' '}
                 {pendiente.erroresValidacion.length} con errores.
+                {pendiente.bajas.length > 0 &&
+                  ` ${pendiente.bajas.length} contratos traen fecha de baja.`}
               </p>
 
               {pendiente.partnersNuevos.length > 0 && (
@@ -345,9 +416,15 @@ export default function CargaExcel({ onCargaCompleta }) {
                 />
               </label>
 
-              <button onClick={iniciarCarga} className="btn-primary">
-                Cargar y calcular comisiones
-              </button>
+              {pendiente.filasValidas.length === 0 && pendiente.bajas.length > 0 ? (
+                <button onClick={registrarSoloBajas} className="btn-primary">
+                  Registrar bajas
+                </button>
+              ) : (
+                <button onClick={iniciarCarga} className="btn-primary">
+                  Cargar y calcular comisiones
+                </button>
+              )}
             </div>
           )}
 

@@ -57,10 +57,11 @@ export default function Comisiones() {
     setLoading(false)
   }
 
-  function handleCargaCompleta(periodo) {
+  // Sin `periodo` (solo se registraron bajas) se refresca el que se está viendo.
+  function handleCargaCompleta(periodo = periodoSeleccionado) {
     fetchPeriodos()
-    if (periodo === periodoSeleccionado) fetchComisiones(periodo)
-    else setPeriodoSeleccionado(periodo)
+    if (periodo !== periodoSeleccionado) setPeriodoSeleccionado(periodo)
+    else if (periodo) fetchComisiones(periodo)
   }
 
   const totalPeriodo = comisiones.reduce((acc, c) => acc + Number(c.total_comision), 0)

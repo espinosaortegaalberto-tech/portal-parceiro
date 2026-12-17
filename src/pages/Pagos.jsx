@@ -1,282 +1,101 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import * as XLSX from 'xlsx'
-import { supabase } from '../lib/supabaseClient'
+import { anularPago, cargarLiquidacion, registrarPago } from '../lib/liquidacionDb'
 
 const PAGE_SIZE = 20
-const TAMANO_LOTE_EXPORT = 1000
 
 function formatEuros(valor) {
   return Number(valor).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 }
 
-export default function Pagos() {
-  const [pagos, setPagos] = useState([])
-  const [totalCount, setTotalCount] = useState(0)
-  const [resumen, setResumen] = useState({ pendiente: 0, pagado: 0 })
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+function formatFecha(fecha) {
+  return fecha ? fecha.split('-').reverse().join('/') : '—'
+}
 
-  const [periodos, setPeriodos] = useState([])
-  const [periodoFiltro, setPeriodoFiltro] = useState('')
-  const [estadoFiltro, setEstadoFiltro] = useState('')
-  const [search, setSearch] = useState('')
-  const [searchDebounced, setSearchDebounced] = useState('')
-  const [page, setPage] = useState(0)
-  const [exportando, setExportando] = useState(false)
+const rojoSiNegativo = (valor) => (Number(valor) < 0 ? 'text-rojo' : '')
+
+export default function Pagos() {
+  const [datos, setDatos] = useState(null)
+  const [error, setError] = useState('')
+  const [busqueda, setBusqueda] = useState('')
+  const [procesando, setProcesando] = useState(false)
+  const [abierto, setAbierto] = useState(null)
 
   useEffect(() => {
-    fetchPeriodos()
+    let cancelado = false
+    cargarLiquidacion()
+      .then((d) => !cancelado && setDatos(d))
+      .catch((err) => !cancelado && setError(err.message))
+    return () => {
+      cancelado = true
+    }
   }, [])
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setSearchDebounced(search.trim())
-      setPage(0)
-    }, 350)
-    return () => clearTimeout(t)
-  }, [search])
-
-  useEffect(() => {
-    fetchPagos()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [periodoFiltro, estadoFiltro, searchDebounced, page])
-
-  async function fetchPeriodos() {
-    const { data, error: err } = await supabase
-      .from('cargas')
-      .select('periodo')
-      .order('periodo', { ascending: false })
-    if (err) return
-    setPeriodos([...new Set(data.map((d) => d.periodo))])
-  }
-
-  // Devuelve los id_partner que coinciden con el texto buscado, o null si no hay búsqueda activa.
-  // Lanza si la búsqueda falla, y un array vacío si la búsqueda no encuentra ningún partner.
-  async function resolverIdsBusqueda() {
-    if (!searchDebounced) return null
-    const { data: partnersCoincidentes, error: errBusqueda } = await supabase
-      .from('partners')
-      .select('id')
-      .or(`nombre_empresa.ilike.%${searchDebounced}%,id.ilike.%${searchDebounced}%`)
-
-    if (errBusqueda) throw new Error('Error al buscar partners: ' + errBusqueda.message)
-    return partnersCoincidentes.map((p) => p.id)
-  }
-
-  async function fetchPagos() {
-    setLoading(true)
+  // Ejecuta una escritura y vuelve a leer el estado de pagos.
+  async function ejecutar(accion) {
+    setProcesando(true)
     setError('')
-
-    let idsFiltrados = null
     try {
-      idsFiltrados = await resolverIdsBusqueda()
-    } catch (err) {
-      setError(err.message)
-      setLoading(false)
-      return
-    }
-    if (idsFiltrados && idsFiltrados.length === 0) {
-      setPagos([])
-      setTotalCount(0)
-      setLoading(false)
-      return
-    }
-
-    let query = supabase
-      .from('comisiones')
-      .select('id, id_partner, periodo, total_comision, estado_pago, fecha_pago, partners(nombre_empresa)', {
-        count: 'exact',
-      })
-
-    if (periodoFiltro) query = query.eq('periodo', periodoFiltro)
-    if (estadoFiltro) query = query.eq('estado_pago', estadoFiltro)
-    if (idsFiltrados) query = query.in('id_partner', idsFiltrados)
-
-    const from = page * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
-
-    const { data, error: err, count } = await query
-      .order('periodo', { ascending: false })
-      .order('id_partner', { ascending: true })
-      .range(from, to)
-
-    if (err) {
-      setError('Error al cargar los pagos: ' + err.message)
-      setPagos([])
-      setTotalCount(0)
-    } else {
-      setPagos(data)
-      setTotalCount(count ?? 0)
-    }
-    setLoading(false)
-
-    fetchResumen()
-  }
-
-  async function fetchResumen() {
-    let base = supabase.from('comisiones').select('estado_pago, total_comision')
-    if (periodoFiltro) base = base.eq('periodo', periodoFiltro)
-
-    const { data, error: err } = await base
-    if (err || !data) return
-
-    const acc = { pendiente: 0, pagado: 0 }
-    for (const c of data) {
-      acc[c.estado_pago] = (acc[c.estado_pago] ?? 0) + Number(c.total_comision)
-    }
-    setResumen(acc)
-  }
-
-  async function marcarPago(pago, nuevoEstado) {
-    const nuevaFechaPago = nuevoEstado === 'pagado' ? new Date().toISOString().slice(0, 10) : null
-
-    const { error: err } = await supabase
-      .from('comisiones')
-      .update({ estado_pago: nuevoEstado, fecha_pago: nuevaFechaPago })
-      .eq('id', pago.id)
-
-    if (err) {
-      setError('Error al actualizar el pago: ' + err.message)
-      return
-    }
-
-    setPagos((prev) =>
-      prev.map((p) =>
-        p.id !== pago.id ? p : { ...p, estado_pago: nuevoEstado, fecha_pago: nuevaFechaPago }
-      )
-    )
-    fetchResumen()
-  }
-
-  // Exporta a Excel TODAS las comisiones que cumplen los filtros activos (periodo, estado
-  // y búsqueda), no solo la página visible en la tabla.
-  async function exportarExcel() {
-    setExportando(true)
-    setError('')
-
-    try {
-      const idsFiltrados = await resolverIdsBusqueda()
-      if (idsFiltrados && idsFiltrados.length === 0) {
-        throw new Error('No hay partners que coincidan con la búsqueda para exportar.')
-      }
-
-      const filas = []
-      let desde = 0
-      for (;;) {
-        let query = supabase
-          .from('comisiones')
-          .select('id_partner, periodo, total_comision, partners(nombre_empresa)')
-
-        if (periodoFiltro) query = query.eq('periodo', periodoFiltro)
-        if (estadoFiltro) query = query.eq('estado_pago', estadoFiltro)
-        if (idsFiltrados) query = query.in('id_partner', idsFiltrados)
-
-        const { data, error: err } = await query
-          .order('periodo', { ascending: false })
-          .order('id_partner', { ascending: true })
-          .range(desde, desde + TAMANO_LOTE_EXPORT - 1)
-
-        if (err) throw new Error('Error al exportar los pagos: ' + err.message)
-        filas.push(...data)
-        if (data.length < TAMANO_LOTE_EXPORT) break
-        desde += TAMANO_LOTE_EXPORT
-      }
-
-      if (filas.length === 0) {
-        throw new Error('No hay comisiones para el filtro seleccionado.')
-      }
-
-      const datosHoja = filas.map((f) => ({
-        'Código partner': f.id_partner,
-        'Nombre partner': f.partners?.nombre_empresa ?? f.id_partner,
-        Periodo: f.periodo,
-        'Importe comisión a pagar': Number(f.total_comision),
-      }))
-
-      const hoja = XLSX.utils.json_to_sheet(datosHoja)
-      // Columna D (Importe comisión a pagar) en formato moneda euro.
-      for (let fila = 2; fila <= datosHoja.length + 1; fila += 1) {
-        const celda = hoja[`D${fila}`]
-        if (celda) celda.z = '#,##0.00" €"'
-      }
-
-      const libro = XLSX.utils.book_new()
-      XLSX.utils.book_append_sheet(libro, hoja, 'Pagos')
-
-      XLSX.writeFile(libro, 'Repsol_Comissões_Pagamento_Parceiros.xlsx')
+      await accion()
+      setDatos(await cargarLiquidacion())
     } catch (err) {
       setError(err.message)
     } finally {
-      setExportando(false)
+      setProcesando(false)
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
+  function marcarPagado(partner) {
+    return ejecutar(async () => {
+      // Se vuelve a calcular justo antes de pagar, por si algo ha cambiado.
+      const actual = await cargarLiquidacion()
+      const vigente = actual.partners.find((p) => p.idPartner === partner.idPartner)
+      if (!vigente || vigente.proximo !== partner.proximo) {
+        setDatos(actual)
+        throw new Error('El importe ha cambiado desde que se mostró. Revísalo y vuelve a marcarlo.')
+      }
+      await registrarPago(vigente)
+    })
+  }
+
+  const texto = busqueda.trim().toLowerCase()
+  const coincide = (nombre, id) => !texto || `${nombre} ${id}`.toLowerCase().includes(texto)
+
+  const partners = (datos?.partners ?? []).filter((p) => coincide(p.nombre, p.idPartner))
+  const proximos = partners.filter((p) => p.lineasProximo.length > 0)
+  const pagos = (datos?.pagos ?? []).filter((p) => coincide(p.nombre, p.id_partner))
+  const sumar = (lista, campo) => lista.reduce((acc, p) => acc + Number(p[campo]), 0)
+
+  function exportarExcel() {
+    setError('')
+    if (proximos.length === 0) {
+      setError('No hay nada pendiente para el próximo pago.')
+      return
+    }
+    const datosHoja = proximos.map((p) => ({
+      'Código partner': p.idPartner,
+      'Nombre partner': p.nombre,
+      'Fecha de pago': formatFecha(datos.fechaPago),
+      'Importe comisión a pagar': p.proximo,
+      Comisión: p.comisionProximo,
+      'Ajustes y regularizaciones': p.ajustesProximo,
+    }))
+    const hoja = XLSX.utils.json_to_sheet(datosHoja)
+    // Columnas D, E y F en formato moneda euro.
+    for (let fila = 2; fila <= datosHoja.length + 1; fila += 1) {
+      for (const columna of ['D', 'E', 'F']) {
+        const celda = hoja[`${columna}${fila}`]
+        if (celda) celda.z = '#,##0.00" €"'
+      }
+    }
+    const libro = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(libro, hoja, 'Pagos')
+    XLSX.writeFile(libro, 'Repsol_Comissões_Pagamento_Parceiros.xlsx')
+  }
 
   return (
     <div>
       <h2 className="mb-6 text-2xl font-bold tracking-tight text-navy">Pagos de comisiones a partners</h2>
-
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="card-tight flex items-center gap-4">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rojo/10 text-lg font-bold text-rojo">
-            !
-          </span>
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-gris-azul">Pendiente de pago</p>
-            <p className="text-2xl font-bold tracking-tight text-navy">{formatEuros(resumen.pendiente)}</p>
-          </div>
-        </div>
-        <div className="card-tight flex items-center gap-4">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cian/10 text-lg font-bold text-cian">
-            ✓
-          </span>
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-gris-azul">Pagado</p>
-            <p className="text-2xl font-bold tracking-tight text-navy">{formatEuros(resumen.pagado)}</p>
-          </div>
-        </div>
-      </div>
-
-      <div className="card-tight mb-4 flex flex-wrap gap-3">
-        <input
-          type="text"
-          placeholder="Buscar por nombre o código de partner…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="input max-w-xs"
-        />
-        <select
-          value={periodoFiltro}
-          onChange={(e) => {
-            setPeriodoFiltro(e.target.value)
-            setPage(0)
-          }}
-          className="input max-w-[160px]"
-        >
-          <option value="">Todos los periodos</option>
-          {periodos.map((p) => (
-            <option key={p} value={p}>
-              {p}
-            </option>
-          ))}
-        </select>
-        <select
-          value={estadoFiltro}
-          onChange={(e) => {
-            setEstadoFiltro(e.target.value)
-            setPage(0)
-          }}
-          className="input max-w-[180px]"
-        >
-          <option value="">Todos los estados</option>
-          <option value="pendiente">Pendiente de pago</option>
-          <option value="pagado">Pagado</option>
-        </select>
-        <button onClick={exportarExcel} disabled={exportando} className="btn-secondary ml-auto">
-          {exportando ? 'Exportando…' : 'Exportar a Excel'}
-        </button>
-      </div>
 
       {error && (
         <div className="mb-4 rounded-xl border border-rojo/20 bg-rojo/10 px-3 py-2.5 text-sm text-rojo">
@@ -284,87 +103,239 @@ export default function Pagos() {
         </div>
       )}
 
-      <div className="table-card overflow-x-auto">
-        <table className="w-full min-w-[700px] text-left text-sm">
-          <thead>
-            <tr>
-              <th className="th-navy">Partner</th>
-              <th className="th-navy">Periodo</th>
-              <th className="th-navy text-right">Importe comisión</th>
-              <th className="th-navy">Estado</th>
-              <th className="th-navy">Fecha de pago</th>
-              <th className="th-navy">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-gris-azul">
-                  Cargando…
+      {!datos ? (
+        !error && <p className="text-gris-azul">Cargando…</p>
+      ) : (
+        <>
+          <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Tarjeta
+              etiqueta={`Próximo pago (${formatFecha(datos.fechaPago)})`}
+              valor={sumar(datos.partners, 'proximo')}
+            />
+            <Tarjeta etiqueta="Pagado acumulado" valor={sumar(datos.partners, 'pagado')} />
+            <Tarjeta
+              etiqueta={`En espera (hasta ${datos.diasMinimos} días)`}
+              valor={sumar(datos.partners, 'enEspera')}
+            />
+          </div>
+
+          <div className="card-tight mb-4 flex flex-wrap gap-3">
+            <input
+              type="text"
+              placeholder="Buscar por nombre o código de partner…"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              className="input max-w-xs"
+            />
+          </div>
+
+          <Tabla
+            titulo="Acumulado por partner"
+            ayuda="Comisión acumulada = pagado + en espera + próximo pago."
+            filas={partners}
+            vacio="Todavía no hay contratos."
+            minimo="min-w-[900px]"
+            cabeceras={[
+              'Partner',
+              'Contratos',
+              'Activos',
+              'De baja',
+              'Comisión acumulada',
+              'Pagado',
+              'En espera',
+              'Próximo pago',
+            ]}
+            fila={(p) => (
+              <tr key={p.idPartner} className="border-b border-gris-azul/10 hover:bg-peach/50">
+                <td className="px-4 py-3 font-medium">{p.nombre}</td>
+                <td className="px-4 py-3 text-right">{p.nContratos}</td>
+                <td className="px-4 py-3 text-right">{p.nActivos}</td>
+                <td className="px-4 py-3 text-right">{p.nBajas}</td>
+                <td className="px-4 py-3 text-right font-semibold">{formatEuros(p.acumulado)}</td>
+                <td className="px-4 py-3 text-right">{formatEuros(p.pagado)}</td>
+                <td className="px-4 py-3 text-right">{formatEuros(p.enEspera)}</td>
+                <td className={`px-4 py-3 text-right ${rojoSiNegativo(p.proximo)}`}>
+                  {formatEuros(p.proximo)}
                 </td>
               </tr>
-            ) : pagos.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-gris-azul">
-                  No se han encontrado comisiones para el filtro seleccionado.
-                </td>
-              </tr>
-            ) : (
-              pagos.map((p) => (
-                <tr key={p.id} className="border-b border-gris-azul/10 hover:bg-peach/50">
+            )}
+          />
+
+          <Tabla
+            titulo={`Pendiente para el próximo pago: ${formatFecha(datos.fechaPago)}`}
+            ayuda={`Contratos activos con más de ${datos.diasMinimos} días a esa fecha, más los ajustes de contratos ya pagados. Pulsa en un partner para ver sus contratos.`}
+            accion={
+              <button onClick={exportarExcel} className="btn-secondary">
+                Exportar a Excel
+              </button>
+            }
+            filas={proximos}
+            vacio="No hay nada pendiente para el próximo pago."
+            minimo="min-w-[800px]"
+            cabeceras={[
+              'Partner',
+              'Contratos',
+              'Comisión',
+              'Ajustes y regularizaciones',
+              'Total a pagar',
+              'Acciones',
+            ]}
+            fila={(p) => (
+              <Fragment key={p.idPartner}>
+                <tr className="border-b border-gris-azul/10 hover:bg-peach/50">
                   <td className="px-4 py-3 font-medium">
-                    {p.partners?.nombre_empresa ?? p.id_partner}
+                    <button
+                      type="button"
+                      onClick={() => setAbierto(abierto === p.idPartner ? null : p.idPartner)}
+                      className="text-left text-azul hover:underline"
+                    >
+                      {p.nombre}
+                    </button>
                   </td>
-                  <td className="px-4 py-3">{p.periodo}</td>
-                  <td className="px-4 py-3 text-right">{formatEuros(p.total_comision)}</td>
-                  <td className="px-4 py-3">
-                    <span className={p.estado_pago === 'pagado' ? 'badge-ok' : 'badge-ko'}>
-                      {p.estado_pago === 'pagado' ? 'Pagado' : 'Pendiente'}
-                    </span>
+                  <td className="px-4 py-3 text-right">{p.lineasProximo.length}</td>
+                  <td className="px-4 py-3 text-right">{formatEuros(p.comisionProximo)}</td>
+                  <td className={`px-4 py-3 text-right ${rojoSiNegativo(p.ajustesProximo)}`}>
+                    {formatEuros(p.ajustesProximo)}
                   </td>
-                  <td className="px-4 py-3">{p.fecha_pago ?? '—'}</td>
-                  <td className="px-4 py-3">
-                    {p.estado_pago === 'pagado' ? (
-                      <button onClick={() => marcarPago(p, 'pendiente')} className="btn-ghost !text-gris-azul">
-                        Marcar pendiente
-                      </button>
+                  <td className={`px-4 py-3 text-right font-semibold ${rojoSiNegativo(p.proximo)}`}>
+                    {formatEuros(p.proximo)}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    {p.proximo < 0 ? (
+                      <span className="text-xs text-gris-azul">Se compensa en próximos pagos</span>
                     ) : (
-                      <button onClick={() => marcarPago(p, 'pagado')} className="btn-ghost">
+                      <button onClick={() => marcarPagado(p)} disabled={procesando} className="btn-ghost">
                         Marcar pagado
                       </button>
                     )}
                   </td>
                 </tr>
-              ))
+                {abierto === p.idPartner &&
+                  p.lineasProximo.map((c) => (
+                    <tr
+                      key={`${c.periodo}|${c.idContrato}`}
+                      className="border-b border-gris-azul/10 bg-peach/30 text-xs"
+                    >
+                      <td className="py-2 pl-8 pr-4" colSpan={2}>
+                        {c.idContrato} · {c.periodo}
+                      </td>
+                      <td className="px-4 py-2" colSpan={2}>
+                        {c.concepto}
+                        {c.fechaAlta && ` · alta ${formatFecha(c.fechaAlta)}`}
+                        {c.fechaBaja && ` · baja ${formatFecha(c.fechaBaja)}`}
+                      </td>
+                      <td className={`px-4 py-2 text-right ${rojoSiNegativo(c.importeProximo)}`}>
+                        {formatEuros(c.importeProximo)}
+                      </td>
+                      <td />
+                    </tr>
+                  ))}
+              </Fragment>
+            )}
+          />
+
+          <Tabla
+            titulo="Pagos realizados"
+            filas={pagos}
+            vacio="Todavía no se ha registrado ningún pago."
+            minimo="min-w-[600px]"
+            cabeceras={['Partner', 'Fecha de pago', 'Importe', 'Acciones']}
+            fila={(p) => (
+              <tr key={p.id} className="border-b border-gris-azul/10 hover:bg-peach/50">
+                <td className="px-4 py-3 font-medium">{p.nombre}</td>
+                <td className="px-4 py-3 text-right">{formatFecha(p.fecha_pago)}</td>
+                <td className={`px-4 py-3 text-right ${rojoSiNegativo(p.importe)}`}>
+                  {formatEuros(p.importe)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <button
+                    onClick={() => ejecutar(() => anularPago(p.id))}
+                    disabled={procesando}
+                    className="btn-ghost !text-gris-azul"
+                  >
+                    Anular
+                  </button>
+                </td>
+              </tr>
+            )}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+function Tarjeta({ etiqueta, valor }) {
+  return (
+    <div className="card-tight">
+      <p className="text-xs font-medium uppercase tracking-wide text-gris-azul">{etiqueta}</p>
+      <p className={`text-2xl font-bold tracking-tight ${valor < 0 ? 'text-rojo' : 'text-navy'}`}>
+        {formatEuros(valor)}
+      </p>
+    </div>
+  )
+}
+
+// Tabla paginada. La primera columna va a la izquierda y el resto a la derecha.
+function Tabla({ titulo, ayuda, accion, cabeceras, filas, fila, vacio, minimo }) {
+  const [pagina, setPagina] = useState(0)
+  const totalPaginas = Math.max(1, Math.ceil(filas.length / PAGE_SIZE))
+  const actual = Math.min(pagina, totalPaginas - 1)
+
+  return (
+    <section className="mb-8">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold tracking-tight text-navy">{titulo}</h3>
+          {ayuda && <p className="text-xs text-gris-azul">{ayuda}</p>}
+        </div>
+        {accion}
+      </div>
+      <div className="table-card overflow-x-auto">
+        <table className={`w-full text-left text-sm ${minimo}`}>
+          <thead>
+            <tr>
+              {cabeceras.map((c, i) => (
+                <th key={c} className={`th-navy ${i > 0 ? '!text-right' : ''}`}>
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {filas.length === 0 ? (
+              <tr>
+                <td colSpan={cabeceras.length} className="px-4 py-8 text-center text-gris-azul">
+                  {vacio}
+                </td>
+              </tr>
+            ) : (
+              filas.slice(actual * PAGE_SIZE, (actual + 1) * PAGE_SIZE).map(fila)
             )}
           </tbody>
         </table>
       </div>
-
-      <div className="mt-4 flex items-center justify-between text-sm text-navy">
-        <span>
-          {totalCount} comisión{totalCount === 1 ? '' : 'es'} en total
-        </span>
-        <div className="flex items-center gap-3">
+      {totalPaginas > 1 && (
+        <div className="mt-3 flex items-center justify-end gap-3 text-sm text-navy">
           <button
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            disabled={page === 0}
+            onClick={() => setPagina(actual - 1)}
+            disabled={actual === 0}
             className="btn-pagination"
           >
             Anterior
           </button>
           <span>
-            Página {page + 1} de {totalPages}
+            Página {actual + 1} de {totalPaginas}
           </span>
           <button
-            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-            disabled={page + 1 >= totalPages}
+            onClick={() => setPagina(actual + 1)}
+            disabled={actual + 1 >= totalPaginas}
             className="btn-pagination"
           >
             Siguiente
           </button>
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   )
 }
