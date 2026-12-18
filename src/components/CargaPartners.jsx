@@ -115,6 +115,7 @@ export default function CargaPartners({ onClose, onCargaCompleta }) {
         contacto: f.contacto,
         sector: f.sector,
         ciudad: f.ciudad,
+        owner: f.owner,
         url_web: f.url_web,
         estado: f.estado,
         fecha_alta: f.fecha_alta,

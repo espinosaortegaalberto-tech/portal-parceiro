@@ -10,6 +10,7 @@ const emptyPartner = {
   contacto: '',
   sector: '',
   ciudad: '',
+  owner: '',
   url_web: '',
   estado: 'activo',
   fecha_alta: new Date().toISOString().slice(0, 10),
@@ -131,6 +132,15 @@ export default function PartnerForm({ partner, onSave, onCancel, saving }) {
               type="text"
               value={form.ciudad || ''}
               onChange={(e) => handleChange('ciudad', e.target.value)}
+              className="input"
+            />
+          </Field>
+
+          <Field label="Owner">
+            <input
+              type="text"
+              value={form.owner || ''}
+              onChange={(e) => handleChange('owner', e.target.value)}
               className="input"
             />
           </Field>

@@ -117,6 +117,7 @@ export default function Partners() {
       contacto: form.contacto || null,
       sector: form.sector || null,
       ciudad: form.ciudad || null,
+      owner: form.owner?.trim() || null,
       url_web: form.url_web || null,
       estado: form.estado,
       fecha_alta: form.fecha_alta || null,

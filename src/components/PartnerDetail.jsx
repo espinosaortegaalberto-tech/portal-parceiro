@@ -58,6 +58,7 @@ export default function PartnerDetail({ partnerId, onClose, onEditar }) {
                 <Campo etiqueta="NIF" valor={partner.nif} />
                 <Campo etiqueta="Sector" valor={partner.sector} />
                 <Campo etiqueta="Ciudad" valor={partner.ciudad} />
+                <Campo etiqueta="Owner" valor={partner.owner} />
                 <Campo etiqueta="Persona de contacto" valor={partner.contacto} />
                 <Campo etiqueta="Email" valor={partner.email} />
                 <Campo etiqueta="Teléfono" valor={partner.telefono} />
