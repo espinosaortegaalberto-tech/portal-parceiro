@@ -128,12 +128,17 @@ export function resumirPorPartner(contratos) {
     const pagado = sumar(suyos, 'pagado')
     const proximo = sumar(suyos, 'importeProximo')
     const enEspera = sumar(suyos, 'importeEnEspera')
+    const contratosPorPeriodo = {}
+    for (const { periodo } of vigentes) {
+      contratosPorPeriodo[periodo] = (contratosPorPeriodo[periodo] ?? 0) + 1
+    }
 
     return {
       idPartner,
       nContratos: vigentes.length,
       nBajas: vigentes.filter((c) => c.fechaBaja).length,
       nActivos: vigentes.filter((c) => !c.fechaBaja).length,
+      contratosPorPeriodo,
       acumulado: redondear(pagado + proximo + enEspera),
       pagado,
       proximo,

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { anularPago, cargarLiquidacion, registrarPago } from '../lib/liquidacionDb'
+import { descargarPpt } from '../lib/generarPpt'
 
 const PAGE_SIZE = 20
 
@@ -56,6 +57,15 @@ export default function Pagos() {
       }
       await registrarPago(vigente)
     })
+  }
+
+  async function generarPpt(partner) {
+    setError('')
+    try {
+      await descargarPpt(partner)
+    } catch (err) {
+      setError('Error al generar el PPT: ' + err.message)
+    }
   }
 
   const texto = busqueda.trim().toLowerCase()
@@ -204,9 +214,18 @@ export default function Pagos() {
                     {p.proximo < 0 ? (
                       <span className="text-xs text-gris-azul">Se compensa en próximos pagos</span>
                     ) : (
-                      <button onClick={() => marcarPagado(p)} disabled={procesando} className="btn-ghost">
-                        Marcar pagado
-                      </button>
+                      <div className="flex justify-end gap-3">
+                        <button onClick={() => generarPpt(p)} className="btn-ghost">
+                          Descargar PPT
+                        </button>
+                        <button
+                          onClick={() => marcarPagado(p)}
+                          disabled={procesando}
+                          className="btn-ghost"
+                        >
+                          Marcar pagado
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
