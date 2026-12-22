@@ -167,7 +167,7 @@ export default function Partners() {
           <button onClick={() => setShowCarga(true)} className="btn-outline-accent">
             Cargar partners
           </button>
-          <button onClick={openNewForm} className="btn-primary">
+          <button onClick={openNewForm} className="btn-primary !bg-rojo">
             + Nuevo partner
           </button>
         </div>
